@@ -1,0 +1,236 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import type {
+  ModelWeights,
+  Prediction,
+  RealResult,
+  SimulationResult,
+  TeamOverrides,
+} from "../types";
+import { TEAMS, TEAMS_BY_ID } from "../data/teams";
+import { FIXTURES } from "../data/fixtures";
+import { VENUES, VENUES_BY_ID } from "../data/venues";
+import { DEFAULT_WEIGHTS } from "../data/modelWeights";
+import { predictFixture } from "../utils/predictionModel";
+import { runTournamentSimulation, type SimulationHandle } from "../utils/simulationClient";
+import {
+  loadOverrides,
+  loadRealResults,
+  loadSimulation,
+  loadSimulationCount,
+  loadWeights,
+  saveOverrides,
+  saveRealResults,
+  saveSimulation,
+  saveSimulationCount,
+  saveWeights,
+} from "../utils/storage";
+
+export const SIMULATION_RUNS = 10_000;
+
+/** Selectable iteration counts for the tournament Monte Carlo. */
+export const SIMULATION_COUNT_OPTIONS = [10_000, 100_000, 500_000, 1_000_000] as const;
+
+const DEFAULT_SIMULATION_COUNT = 100_000;
+
+interface AppContextValue {
+  weights: ModelWeights;
+  setWeights: (w: ModelWeights) => void;
+  resetWeights: () => void;
+  realResults: Record<string, RealResult>;
+  setRealResult: (fixtureId: string, home: number, away: number) => void;
+  clearRealResult: (fixtureId: string) => void;
+  overrides: Record<string, TeamOverrides>;
+  setTeamOverride: (teamId: string, override: TeamOverrides) => void;
+  predictions: Record<string, Prediction>;
+  simulation: SimulationResult | null;
+  simulationStale: boolean;
+  /** null when idle, otherwise 0-100 progress. */
+  simulationProgress: number | null;
+  /** Iterations the next run will perform. */
+  simulationCount: number;
+  setSimulationCount: (count: number) => void;
+  runSimulation: () => void;
+  cancelSimulation: () => void;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+function configKeyOf(
+  weights: ModelWeights,
+  realResults: Record<string, RealResult>,
+  overrides: Record<string, TeamOverrides>,
+): string {
+  const results = Object.values(realResults)
+    .map((r) => `${r.fixtureId}:${r.realHomeGoals}-${r.realAwayGoals}`)
+    .sort()
+    .join(",");
+  return JSON.stringify({ weights, results, overrides });
+}
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [weights, setWeightsState] = useState<ModelWeights>(loadWeights);
+  const [realResults, setRealResults] = useState<Record<string, RealResult>>(loadRealResults);
+  const [overrides, setOverrides] = useState<Record<string, TeamOverrides>>(loadOverrides);
+  const [simulation, setSimulation] = useState<SimulationResult | null>(loadSimulation);
+  const [simulationProgress, setSimulationProgress] = useState<number | null>(null);
+  const [simulationCount, setSimulationCountState] = useState<number>(() =>
+    loadSimulationCount(DEFAULT_SIMULATION_COUNT),
+  );
+  const runningRef = useRef(false);
+  const handleRef = useRef<SimulationHandle | null>(null);
+
+  const predictions = useMemo(() => {
+    const map: Record<string, Prediction> = {};
+    for (const fixture of FIXTURES) {
+      map[fixture.id] = predictFixture(
+        fixture, TEAMS_BY_ID, VENUES_BY_ID, FIXTURES, weights, overrides,
+      );
+    }
+    return map;
+  }, [weights, overrides]);
+
+  const configKey = useMemo(
+    () => configKeyOf(weights, realResults, overrides),
+    [weights, realResults, overrides],
+  );
+
+  const simulationStale = simulation === null || simulation.configKey !== configKey;
+
+  const runSimulation = useCallback(() => {
+    // Cancel any in-flight run so a new request always wins.
+    handleRef.current?.cancel();
+    runningRef.current = true;
+    setSimulationProgress(0);
+    const handle = runTournamentSimulation(
+      {
+        fixtures: FIXTURES,
+        teams: TEAMS,
+        teamsById: TEAMS_BY_ID,
+        venues: VENUES,
+        weights,
+        overrides,
+        realResults,
+        predictions,
+        configKey,
+      },
+      simulationCount,
+      (done, total) => setSimulationProgress(Math.round((done / total) * 100)),
+    );
+    handleRef.current = handle;
+    handle.promise
+      .then((result) => {
+        if (handleRef.current !== handle) return; // superseded by a newer run
+        setSimulation(result);
+        saveSimulation(result);
+        setSimulationProgress(null);
+        runningRef.current = false;
+        handleRef.current = null;
+      })
+      .catch(() => {
+        if (handleRef.current === handle) {
+          setSimulationProgress(null);
+          runningRef.current = false;
+          handleRef.current = null;
+        }
+      });
+  }, [weights, overrides, realResults, predictions, configKey, simulationCount]);
+
+  const cancelSimulation = useCallback(() => {
+    handleRef.current?.cancel();
+    handleRef.current = null;
+    runningRef.current = false;
+    setSimulationProgress(null);
+  }, []);
+
+  const setSimulationCount = useCallback((count: number) => {
+    setSimulationCountState(count);
+    saveSimulationCount(count);
+  }, []);
+
+  // Run the first simulation automatically when none is cached.
+  useEffect(() => {
+    if (simulation === null && !runningRef.current) {
+      runSimulation();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const setWeights = useCallback((w: ModelWeights) => {
+    setWeightsState(w);
+    saveWeights(w);
+  }, []);
+
+  const resetWeights = useCallback(() => {
+    setWeightsState(DEFAULT_WEIGHTS);
+    saveWeights(DEFAULT_WEIGHTS);
+  }, []);
+
+  const setRealResult = useCallback((fixtureId: string, home: number, away: number) => {
+    setRealResults((prev) => {
+      const next = {
+        ...prev,
+        [fixtureId]: {
+          fixtureId,
+          realHomeGoals: home,
+          realAwayGoals: away,
+          resultEnteredDate: new Date().toISOString(),
+        },
+      };
+      saveRealResults(next);
+      return next;
+    });
+  }, []);
+
+  const clearRealResult = useCallback((fixtureId: string) => {
+    setRealResults((prev) => {
+      const next = { ...prev };
+      delete next[fixtureId];
+      saveRealResults(next);
+      return next;
+    });
+  }, []);
+
+  const setTeamOverride = useCallback((teamId: string, override: TeamOverrides) => {
+    setOverrides((prev) => {
+      const next = { ...prev, [teamId]: override };
+      saveOverrides(next);
+      return next;
+    });
+  }, []);
+
+  const value: AppContextValue = {
+    weights,
+    setWeights,
+    resetWeights,
+    realResults,
+    setRealResult,
+    clearRealResult,
+    overrides,
+    setTeamOverride,
+    predictions,
+    simulation,
+    simulationStale,
+    simulationProgress,
+    simulationCount,
+    setSimulationCount,
+    runSimulation,
+    cancelSimulation,
+  };
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error("useApp must be used inside AppProvider");
+  return ctx;
+}
