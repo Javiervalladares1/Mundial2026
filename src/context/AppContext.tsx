@@ -19,6 +19,7 @@ import { TEAMS, TEAMS_BY_ID } from "../data/teams";
 import { FIXTURES } from "../data/fixtures";
 import { VENUES, VENUES_BY_ID } from "../data/venues";
 import { DEFAULT_WEIGHTS } from "../data/modelWeights";
+import { OFFICIAL_RESULTS } from "../data/matchday1";
 import { predictFixture } from "../utils/predictionModel";
 import { runTournamentSimulation, type SimulationHandle } from "../utils/simulationClient";
 import {
@@ -48,6 +49,8 @@ interface AppContextValue {
   realResults: Record<string, RealResult>;
   setRealResult: (fixtureId: string, home: number, away: number) => void;
   clearRealResult: (fixtureId: string) => void;
+  /** Bulk-load the verified matchday-1 scores. */
+  importOfficialResults: () => void;
   overrides: Record<string, TeamOverrides>;
   setTeamOverride: (teamId: string, override: TeamOverrides) => void;
   predictions: Record<string, Prediction>;
@@ -199,6 +202,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const importOfficialResults = useCallback(() => {
+    setRealResults((prev) => {
+      const now = new Date().toISOString();
+      const next = { ...prev };
+      for (const r of OFFICIAL_RESULTS) {
+        next[r.fixtureId] = {
+          fixtureId: r.fixtureId,
+          realHomeGoals: r.homeGoals,
+          realAwayGoals: r.awayGoals,
+          resultEnteredDate: now,
+        };
+      }
+      saveRealResults(next);
+      return next;
+    });
+  }, []);
+
   const setTeamOverride = useCallback((teamId: string, override: TeamOverrides) => {
     setOverrides((prev) => {
       const next = { ...prev, [teamId]: override };
@@ -214,6 +234,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     realResults,
     setRealResult,
     clearRealResult,
+    importOfficialResults,
     overrides,
     setTeamOverride,
     predictions,

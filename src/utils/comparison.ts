@@ -6,15 +6,30 @@ export function outcomeOf(home: number, away: number): "home" | "draw" | "away" 
   return "draw";
 }
 
-/** Score prediction vs real result. 3 pts exact score, 1 pt correct outcome. */
+/**
+ * The outcome the model actually favours, from its 1X2 probabilities.
+ *
+ * This is NOT the same as the outcome implied by the single most-likely
+ * scoreline: a clear favourite can have "1-1" as its single most-probable exact
+ * score while still being the most-likely *winner* (the win region spans many
+ * scorelines). Judging the model on its 1X2 call is the honest measure of skill.
+ */
+export function favoredOutcome(prediction: Prediction): "home" | "draw" | "away" {
+  const { homeWinProbability: h, drawProbability: d, awayWinProbability: a } = prediction;
+  if (h >= d && h >= a) return "home";
+  if (a >= d && a >= h) return "away";
+  return "draw";
+}
+
+/**
+ * Score prediction vs real result. 3 pts for the exact scoreline, otherwise
+ * 1 pt if the model's favoured 1X2 outcome was correct, else 0.
+ */
 export function comparePrediction(
   prediction: Prediction,
   real: RealResult,
 ): PredictionComparison {
-  const predictedOutcome = outcomeOf(
-    prediction.predictedHomeGoals,
-    prediction.predictedAwayGoals,
-  );
+  const predictedOutcome = favoredOutcome(prediction);
   const realOutcome = outcomeOf(real.realHomeGoals, real.realAwayGoals);
 
   const exactScore =

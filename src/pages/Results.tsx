@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useApp } from "../context/AppContext";
 import { FIXTURES } from "../data/fixtures";
 import { TEAMS_BY_ID } from "../data/teams";
-import { aggregateComparisons, comparePrediction } from "../utils/comparison";
+import { aggregateComparisons, comparePrediction, favoredOutcome } from "../utils/comparison";
 import { formatDate, pct } from "../utils/format";
 import StatCard from "../components/StatCard";
 import RealResultInput from "../components/RealResultInput";
@@ -11,7 +11,7 @@ import RealResultInput from "../components/RealResultInput";
 const OUTCOME_LABEL = { home: "Home win", draw: "Draw", away: "Away win" } as const;
 
 export default function Results() {
-  const { predictions, realResults } = useApp();
+  const { predictions, realResults, importOfficialResults } = useApp();
 
   const comparisons = useMemo(() => {
     const map = new Map(
@@ -42,8 +42,19 @@ export default function Results() {
       <p className="page-subtitle">
         Enter real scores as matches are played. Predictions are never deleted, so
         you can always measure how the model performed. Scoring: 3 points for the
-        exact score, 1 point for the correct winner or draw, 0 otherwise.
+        exact score, otherwise 1 point if the model's favoured 1X2 outcome was
+        right, 0 otherwise. The "pick" is the model's most likely result — which
+        can differ from its single most-likely scoreline.
       </p>
+
+      <div className="toolbar">
+        <button className="btn btn-primary" onClick={importOfficialResults}>
+          Load official matchday-1 results (24)
+        </button>
+        <span className="muted small">
+          Verified scores from 11–18 June 2026. Overwrites those 24 fixtures; later rounds stay untouched.
+        </span>
+      </div>
 
       <div className="stat-grid">
         <StatCard
@@ -100,7 +111,12 @@ export default function Results() {
                       {home.flag} {home.name} vs {away.name} {away.flag}
                     </Link>
                   </td>
-                  <td className="col-score">{p.predictedHomeGoals} – {p.predictedAwayGoals}</td>
+                  <td className="col-score">
+                    {p.predictedHomeGoals} – {p.predictedAwayGoals}
+                    <small className="pick-tag">
+                      pick: {favoredOutcome(p) === "home" ? home.name : favoredOutcome(p) === "away" ? away.name : "Draw"}
+                    </small>
+                  </td>
                   <td className="col-score">
                     {real ? `${real.realHomeGoals} – ${real.realAwayGoals}` : "—"}
                   </td>

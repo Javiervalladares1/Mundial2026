@@ -24,25 +24,32 @@ export default function Dashboard() {
     return [...championRanking].sort((a, b) => b.probs.qualifyR32 - a.probs.qualifyR32)[0];
   }, [simulation, championRanking]);
 
+  // Highlights look ahead: skip matches that already have a real result, but
+  // fall back to all fixtures once the whole group stage has been played.
+  const upcoming = useMemo(() => {
+    const open = FIXTURES.filter((f) => !realResults[f.id]);
+    return open.length > 0 ? open : FIXTURES;
+  }, [realResults]);
+
   const mostBalanced = useMemo(() => {
     let best = null as null | { fixtureId: string; spread: number };
-    for (const f of FIXTURES) {
+    for (const f of upcoming) {
       const p = predictions[f.id];
       const spread = Math.max(p.homeWinProbability, p.drawProbability, p.awayWinProbability);
       if (!best || spread < best.spread) best = { fixtureId: f.id, spread };
     }
     return best;
-  }, [predictions]);
+  }, [predictions, upcoming]);
 
   const highestXg = useMemo(() => {
     let best = null as null | { fixtureId: string; xg: number };
-    for (const f of FIXTURES) {
+    for (const f of upcoming) {
       const p = predictions[f.id];
       const xg = p.expectedGoalsHome + p.expectedGoalsAway;
       if (!best || xg > best.xg) best = { fixtureId: f.id, xg };
     }
     return best;
-  }, [predictions]);
+  }, [predictions, upcoming]);
 
   const summary = useMemo(() => {
     const comparisons = Object.values(realResults).map((r) =>

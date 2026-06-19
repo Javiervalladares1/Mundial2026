@@ -85,7 +85,10 @@ export interface Team {
   /** 0-100 tolerance to high-altitude venues. */
   altitudeAdaptation: number;
   keyPlayers: string[];
+  /** Notable injured / unavailable players (real news, editable). */
   injuries: string[];
+  /** 0-10 baseline squad weakening from injuries; user overrides take precedence. */
+  baseInjuryImpact: number;
   /** FIFA fair play points (negative values are sanctions). Editable tiebreaker input. */
   fairPlayPoints: number;
 }

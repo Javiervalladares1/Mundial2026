@@ -1,5 +1,7 @@
 import type { GroupId, Team } from "../types";
 import { CONFEDERATION, WORLD_CUP_HISTORY } from "./worldCupHistory";
+import { RATING_ADJUSTMENTS } from "./matchday1";
+import { SQUAD_NEWS } from "./injuries";
 
 /**
  * Base team data. All ratings are ESTIMATED (no live API) and editable here.
@@ -124,6 +126,8 @@ const ADVANCED: Record<string, [number, number, number, number, number]> = {
 
 export const TEAMS: Team[] = ROWS.map((r) => {
   const adv = ADVANCED[r[0]] ?? [60, 60, 55, 60, 50];
+  // Post-matchday-1 recalibration (see matchday1.ts); falls back to base data.
+  const md1 = RATING_ADJUSTMENTS[r[0]] ?? {};
   return {
     id: r[0],
     name: r[1],
@@ -134,9 +138,9 @@ export const TEAMS: Team[] = ROWS.map((r) => {
     fifaRanking: r[4],
     eloRating: r[5],
     marketValueScore: r[6],
-    attackScore: r[7],
-    defenseScore: r[8],
-    recentFormScore: r[9],
+    attackScore: md1.attackScore ?? r[7],
+    defenseScore: md1.defenseScore ?? r[8],
+    recentFormScore: md1.recentFormScore ?? r[9],
     playerQualityScore: r[10],
     chemistryScore: r[11],
     experienceScore: r[12],
@@ -149,7 +153,8 @@ export const TEAMS: Team[] = ROWS.map((r) => {
     climateAdaptation: r[14],
     altitudeAdaptation: r[15],
     keyPlayers: r[16],
-    injuries: [],
+    injuries: SQUAD_NEWS[r[0]]?.injuries ?? [],
+    baseInjuryImpact: SQUAD_NEWS[r[0]]?.injuryImpact ?? 0,
     fairPlayPoints: 0,
   };
 });

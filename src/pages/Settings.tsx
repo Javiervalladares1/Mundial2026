@@ -142,8 +142,15 @@ export default function Settings() {
           </select>
           <div className="team-adjust-info">
             <p><strong>Key players:</strong> {team.keyPlayers.join(", ")}</p>
+            {team.injuries.length > 0 && (
+              <p className="injury-note">
+                <strong>Reported out / doubtful:</strong> {team.injuries.join(", ")}
+                {" "}<em>(baseline impact {team.baseInjuryImpact}/10)</em>
+              </p>
+            )}
             <label className="team-adjust-field">
-              Injury / absence impact (0 = full squad, 10 = severely weakened)
+              Injury / absence impact (0 = full squad, 10 = severely weakened).
+              Blank uses the data baseline ({team.baseInjuryImpact}).
               <input
                 type="number"
                 min={0}

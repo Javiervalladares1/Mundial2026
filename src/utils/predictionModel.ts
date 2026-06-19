@@ -96,7 +96,8 @@ export function computeTeamStrength(
   overrides?: Record<string, TeamOverrides>,
 ): number {
   const n = normalizeStrengthWeights(weights);
-  const injuryImpact = overrides?.[team.id]?.injuryImpact ?? 0;
+  // User override wins; otherwise fall back to the data-driven baseline.
+  const injuryImpact = overrides?.[team.id]?.injuryImpact ?? team.baseInjuryImpact;
   const strength =
     n.fifaRanking * fifaRankingToScore(team.fifaRanking) +
     n.eloRating * eloToScore(team.eloRating) +
