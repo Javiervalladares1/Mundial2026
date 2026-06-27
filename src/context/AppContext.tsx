@@ -19,15 +19,17 @@ import { TEAMS, TEAMS_BY_ID } from "../data/teams";
 import { FIXTURES } from "../data/fixtures";
 import { VENUES, VENUES_BY_ID } from "../data/venues";
 import { DEFAULT_WEIGHTS } from "../data/modelWeights";
-import { OFFICIAL_RESULTS } from "../data/groupStageResults";
 import { predictFixture } from "../utils/predictionModel";
 import { runTournamentSimulation, type SimulationHandle } from "../utils/simulationClient";
+import { OFFICIAL_RESULTS, OFFICIAL_RESULTS_VERSION } from "../data/groupStageResults";
 import {
+  loadOfficialSeedVersion,
   loadOverrides,
   loadRealResults,
   loadSimulation,
   loadSimulationCount,
   loadWeights,
+  saveOfficialSeedVersion,
   saveOverrides,
   saveRealResults,
   saveSimulation,
@@ -36,6 +38,33 @@ import {
 } from "../utils/storage";
 
 export const SIMULATION_RUNS = 10_000;
+
+/**
+ * Real results for first render: hydrate from storage, then auto-seed any
+ * official scores this browser hasn't seen yet. Non-destructive — only fills
+ * fixtures with no existing entry, so manual edits and clears are preserved.
+ * Runs before the first render so the simulation's config key is correct.
+ */
+function loadInitialRealResults(): Record<string, RealResult> {
+  const stored = loadRealResults();
+  if (loadOfficialSeedVersion() >= OFFICIAL_RESULTS_VERSION) return stored;
+
+  const now = new Date().toISOString();
+  const next = { ...stored };
+  for (const r of OFFICIAL_RESULTS) {
+    if (!next[r.fixtureId]) {
+      next[r.fixtureId] = {
+        fixtureId: r.fixtureId,
+        realHomeGoals: r.homeGoals,
+        realAwayGoals: r.awayGoals,
+        resultEnteredDate: now,
+      };
+    }
+  }
+  saveRealResults(next);
+  saveOfficialSeedVersion(OFFICIAL_RESULTS_VERSION);
+  return next;
+}
 
 /** Selectable iteration counts for the tournament Monte Carlo. */
 export const SIMULATION_COUNT_OPTIONS = [10_000, 100_000, 500_000, 1_000_000] as const;
@@ -81,7 +110,7 @@ function configKeyOf(
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [weights, setWeightsState] = useState<ModelWeights>(loadWeights);
-  const [realResults, setRealResults] = useState<Record<string, RealResult>>(loadRealResults);
+  const [realResults, setRealResults] = useState<Record<string, RealResult>>(loadInitialRealResults);
   const [overrides, setOverrides] = useState<Record<string, TeamOverrides>>(loadOverrides);
   const [simulation, setSimulation] = useState<SimulationResult | null>(loadSimulation);
   const [simulationProgress, setSimulationProgress] = useState<number | null>(null);

@@ -12,6 +12,7 @@ const KEYS = {
   overrides: "wc26:teamOverrides",
   simulation: "wc26:simulation",
   simulationCount: "wc26:simulationCount",
+  officialSeedVersion: "wc26:officialSeedVersion",
 } as const;
 
 function load<T>(key: string): T | null {
@@ -71,4 +72,13 @@ export function loadSimulationCount(fallback: number): number {
 
 export function saveSimulationCount(count: number): void {
   save(KEYS.simulationCount, count);
+}
+
+/** Version of the official results already auto-seeded into this browser (0 = none). */
+export function loadOfficialSeedVersion(): number {
+  return load<number>(KEYS.officialSeedVersion) ?? 0;
+}
+
+export function saveOfficialSeedVersion(version: number): void {
+  save(KEYS.officialSeedVersion, version);
 }

@@ -11,6 +11,12 @@
  * edits there or in Settings still apply.
  */
 
+/**
+ * Bump this whenever OFFICIAL_RESULTS gains new matches so returning visitors
+ * auto-seed the additions on their next load (non-destructive — see AppContext).
+ */
+export const OFFICIAL_RESULTS_VERSION = 1;
+
 export interface OfficialResult {
   fixtureId: string;
   homeGoals: number;
