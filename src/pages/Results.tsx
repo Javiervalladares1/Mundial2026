@@ -4,6 +4,7 @@ import { useApp } from "../context/AppContext";
 import { FIXTURES } from "../data/fixtures";
 import { TEAMS_BY_ID } from "../data/teams";
 import { aggregateComparisons, comparePrediction, favoredOutcome } from "../utils/comparison";
+import { OFFICIAL_RESULTS } from "../data/groupStageResults";
 import { formatDate, pct } from "../utils/format";
 import StatCard from "../components/StatCard";
 import RealResultInput from "../components/RealResultInput";
@@ -49,10 +50,11 @@ export default function Results() {
 
       <div className="toolbar">
         <button className="btn btn-primary" onClick={importOfficialResults}>
-          Load official matchday-1 results (24)
+          Load official results ({OFFICIAL_RESULTS.length})
         </button>
         <span className="muted small">
-          Verified scores from 11–18 June 2026. Overwrites those 24 fixtures; later rounds stay untouched.
+          Verified group-stage scores through 26 June 2026. The six 27-June
+          fixtures (Groups J, K, L) are still pending and left to the simulation.
         </span>
       </div>
 

@@ -1,6 +1,6 @@
 import type { GroupId, Team } from "../types";
 import { CONFEDERATION, WORLD_CUP_HISTORY } from "./worldCupHistory";
-import { RATING_ADJUSTMENTS } from "./matchday1";
+import { RATING_ADJUSTMENTS } from "./groupStageResults";
 import { SQUAD_NEWS } from "./injuries";
 
 /**

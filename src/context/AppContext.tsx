@@ -19,7 +19,7 @@ import { TEAMS, TEAMS_BY_ID } from "../data/teams";
 import { FIXTURES } from "../data/fixtures";
 import { VENUES, VENUES_BY_ID } from "../data/venues";
 import { DEFAULT_WEIGHTS } from "../data/modelWeights";
-import { OFFICIAL_RESULTS } from "../data/matchday1";
+import { OFFICIAL_RESULTS } from "../data/groupStageResults";
 import { predictFixture } from "../utils/predictionModel";
 import { runTournamentSimulation, type SimulationHandle } from "../utils/simulationClient";
 import {
