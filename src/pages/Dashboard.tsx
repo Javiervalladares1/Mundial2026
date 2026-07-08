@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useApp } from "../context/AppContext";
 import { FIXTURES } from "../data/fixtures";
+import { QUARTERFINALS } from "../data/knockoutStage";
 import { TEAMS, TEAMS_BY_ID } from "../data/teams";
 import { aggregateComparisons, comparePrediction } from "../utils/comparison";
 import { pct } from "../utils/format";
@@ -24,11 +25,14 @@ export default function Dashboard() {
     return [...championRanking].sort((a, b) => b.probs.qualifyR32 - a.probs.qualifyR32)[0];
   }, [simulation, championRanking]);
 
-  // Highlights look ahead: skip matches that already have a real result, but
-  // fall back to all fixtures once the whole group stage has been played.
+  // Highlights look ahead: unplayed group fixtures plus upcoming knockout
+  // matches; falls back to everything if nothing is pending.
   const upcoming = useMemo(() => {
-    const open = FIXTURES.filter((f) => !realResults[f.id]);
-    return open.length > 0 ? open : FIXTURES;
+    const open: { id: string }[] = [
+      ...FIXTURES.filter((f) => !realResults[f.id]),
+      ...QUARTERFINALS.filter((m) => !m.result),
+    ];
+    return open.length > 0 ? open : [...FIXTURES];
   }, [realResults]);
 
   const mostBalanced = useMemo(() => {
@@ -59,7 +63,9 @@ export default function Dashboard() {
   }, [realResults, predictions]);
 
   const fixtureLabel = (fixtureId: string) => {
-    const f = FIXTURES.find((x) => x.id === fixtureId)!;
+    const f =
+      FIXTURES.find((x) => x.id === fixtureId) ??
+      QUARTERFINALS.find((x) => x.id === fixtureId)!;
     const home = TEAMS_BY_ID[f.homeTeamId];
     const away = TEAMS_BY_ID[f.awayTeamId];
     return `${home.flag} ${home.name} vs ${away.name} ${away.flag}`;

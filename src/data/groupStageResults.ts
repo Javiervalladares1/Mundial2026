@@ -3,8 +3,8 @@
  * justify. Scores verified against Wikipedia's per-group articles (cross-checked
  * with FIFA/ESPN/Yahoo) as of 26 June 2026.
  *
- * 66 of 72 group matches are played; the six 27-June fixtures (Groups J, K, L
- * matchday 3 — m67-m72) are still pending and left for the simulation.
+ * All 72 group matches are played (group stage completed 27 June 2026).
+ * The knockout stage lives in knockoutStage.ts.
  *
  * `RATING_ADJUSTMENTS` recalibrates each team from its actual group form. These
  * are measured analyst tweaks layered on the base data in teams.ts; manual
@@ -14,8 +14,9 @@
 /**
  * Bump this whenever OFFICIAL_RESULTS gains new matches so returning visitors
  * auto-seed the additions on their next load (non-destructive — see AppContext).
+ * v2: added the six 27-June matchday-3 results (Groups J, K, L) — group stage complete.
  */
-export const OFFICIAL_RESULTS_VERSION = 1;
+export const OFFICIAL_RESULTS_VERSION = 2;
 
 export interface OfficialResult {
   fixtureId: string;
@@ -88,21 +89,27 @@ export const OFFICIAL_RESULTS: OfficialResult[] = [
   { fixtureId: "m41", homeGoals: 3, awayGoals: 2 },
   { fixtureId: "m61", homeGoals: 1, awayGoals: 4 },
   { fixtureId: "m62", homeGoals: 5, awayGoals: 0 },
-  // Group J — matchday 3 (m69, m70) pending 27 June
+  // Group J — Argentina 9, Austria 4, Algeria 4 (best 3rd), Jordan 0
   { fixtureId: "m19", homeGoals: 3, awayGoals: 0 },
   { fixtureId: "m20", homeGoals: 3, awayGoals: 1 },
   { fixtureId: "m43", homeGoals: 2, awayGoals: 0 },
   { fixtureId: "m44", homeGoals: 1, awayGoals: 2 },
-  // Group K — matchday 3 (m71, m72) pending 27 June
+  { fixtureId: "m69", homeGoals: 3, awayGoals: 3 },
+  { fixtureId: "m70", homeGoals: 1, awayGoals: 3 },
+  // Group K — Colombia 7, Portugal 5, DR Congo 4 (best 3rd), Uzbekistan 0
   { fixtureId: "m23", homeGoals: 1, awayGoals: 1 },
   { fixtureId: "m24", homeGoals: 1, awayGoals: 3 },
   { fixtureId: "m47", homeGoals: 5, awayGoals: 0 },
   { fixtureId: "m48", homeGoals: 1, awayGoals: 0 },
-  // Group L — matchday 3 (m67, m68) pending 27 June
+  { fixtureId: "m71", homeGoals: 0, awayGoals: 0 },
+  { fixtureId: "m72", homeGoals: 3, awayGoals: 1 },
+  // Group L — England 7, Croatia 6, Ghana 4 (best 3rd), Panama 0
   { fixtureId: "m22", homeGoals: 4, awayGoals: 2 },
   { fixtureId: "m21", homeGoals: 1, awayGoals: 0 },
   { fixtureId: "m45", homeGoals: 0, awayGoals: 0 },
   { fixtureId: "m46", homeGoals: 0, awayGoals: 1 },
+  { fixtureId: "m67", homeGoals: 0, awayGoals: 2 },
+  { fixtureId: "m68", homeGoals: 2, awayGoals: 1 },
 ];
 
 export interface RatingAdjustment {

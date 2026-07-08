@@ -4,6 +4,7 @@ import { useApp } from "../context/AppContext";
 import { FIXTURES_BY_ID } from "../data/fixtures";
 import { TEAMS_BY_ID } from "../data/teams";
 import { VENUES_BY_ID } from "../data/venues";
+import { KNOCKOUT_MATCHES_BY_ID } from "../data/knockoutStage";
 import { samplePoisson, simulateMatchMany } from "../utils/monteCarlo";
 import { formatDate, pct, prob } from "../utils/format";
 import ProbabilityBar from "../components/ProbabilityBar";
@@ -13,13 +14,23 @@ import TeamProfileComparison from "../components/TeamProfileComparison";
 import WorldCupHistoryCompare from "../components/WorldCupHistoryCompare";
 import RealResultInput from "../components/RealResultInput";
 
+const ROUND_LABEL: Record<string, string> = {
+  R32: "Round of 32",
+  R16: "Round of 16",
+  QF: "Quarter-final",
+  SF: "Semi-final",
+  F: "Final",
+};
+
 export default function MatchDetail() {
   const { fixtureId } = useParams<{ fixtureId: string }>();
   const { predictions, realResults } = useApp();
   const [singleSim, setSingleSim] = useState<{ home: number; away: number } | null>(null);
   const [manySim, setManySim] = useState<ReturnType<typeof simulateMatchMany> | null>(null);
 
-  const fixture = fixtureId ? FIXTURES_BY_ID[fixtureId] : undefined;
+  const groupFixture = fixtureId ? FIXTURES_BY_ID[fixtureId] : undefined;
+  const knockoutMatch = fixtureId ? KNOCKOUT_MATCHES_BY_ID[fixtureId] : undefined;
+  const fixture = groupFixture ?? knockoutMatch;
   if (!fixture) {
     return (
       <div className="page">
@@ -33,7 +44,22 @@ export default function MatchDetail() {
   const home = TEAMS_BY_ID[fixture.homeTeamId];
   const away = TEAMS_BY_ID[fixture.awayTeamId];
   const venue = VENUES_BY_ID[fixture.venueId];
-  const real = realResults[fixture.id];
+  // Group fixtures use user-entered results; knockout results come from data.
+  const real = groupFixture
+    ? realResults[fixture.id]
+    : knockoutMatch?.result
+      ? {
+          fixtureId: fixture.id,
+          realHomeGoals: knockoutMatch.result.homeGoals,
+          realAwayGoals: knockoutMatch.result.awayGoals,
+          resultEnteredDate: "",
+        }
+      : undefined;
+  const headerLabel = groupFixture
+    ? `Group ${groupFixture.group} · Match ${groupFixture.matchNumber}`
+    : ROUND_LABEL[knockoutMatch!.round];
+  const backTo = groupFixture ? "/calendar" : "/knockout";
+  const backLabel = groupFixture ? "← Back to calendar" : "← Back to bracket";
 
   const runOnce = () =>
     setSingleSim({
@@ -48,11 +74,11 @@ export default function MatchDetail() {
 
   return (
     <div className="page">
-      <Link className="btn btn-ghost" to="/calendar">← Back to calendar</Link>
+      <Link className="btn btn-ghost" to={backTo}>{backLabel}</Link>
 
       <div className="card match-hero">
         <div className="fixture-meta">
-          <span>Group {fixture.group} · Match {fixture.matchNumber}</span>
+          <span>{headerLabel}</span>
           <span>{formatDate(fixture.date)} · {fixture.timeLocal} local</span>
         </div>
         <div className="match-hero-teams">
@@ -69,6 +95,9 @@ export default function MatchDetail() {
             {real && (
               <span className="fixture-real">
                 Real: <strong>{real.realHomeGoals} – {real.realAwayGoals}</strong>
+                {knockoutMatch?.result?.decidedBy === "penalties" &&
+                  ` (${TEAMS_BY_ID[knockoutMatch.result.winnerTeamId].name} on pens)`}
+                {knockoutMatch?.result?.decidedBy === "extra-time" && " (a.e.t.)"}
               </span>
             )}
           </div>
@@ -190,10 +219,19 @@ export default function MatchDetail() {
         )}
       </div>
 
-      <div className="card">
-        <div className="card-title">Real result</div>
-        <RealResultInput fixtureId={fixture.id} realResult={real} />
-      </div>
+      {groupFixture ? (
+        <div className="card">
+          <div className="card-title">Real result</div>
+          <RealResultInput fixtureId={fixture.id} realResult={real} />
+        </div>
+      ) : (
+        <div className="card">
+          <div className="card-title">Real result</div>
+          <p className="muted small">
+            Knockout results are maintained in <code>src/data/knockoutStage.ts</code>.
+          </p>
+        </div>
+      )}
     </div>
   );
 }

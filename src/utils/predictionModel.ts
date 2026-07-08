@@ -188,13 +188,32 @@ function daysBetween(isoA: string, isoB: string): number {
   return Math.round((b - a) / 86_400_000);
 }
 
-/** All of a team's fixtures strictly before the given one, oldest first. */
-function priorFixtures(teamId: string, fixture: Fixture, allFixtures: Fixture[]): Fixture[] {
-  return allFixtures
+/**
+ * Anything that can anchor rest/travel context: group fixtures and knockout
+ * matches both satisfy this shape. Played knockout matches may carry a result,
+ * used to accumulate extra-time minutes.
+ */
+export interface MatchHistoryItem {
+  id: string;
+  date: string;
+  timeLocal: string;
+  venueId: string;
+  homeTeamId: string;
+  awayTeamId: string;
+  result?: { decidedBy?: "extra-time" | "penalties" };
+}
+
+/** All of a team's matches strictly before the given one, oldest first. */
+function priorMatches(
+  teamId: string,
+  match: MatchHistoryItem,
+  history: MatchHistoryItem[],
+): MatchHistoryItem[] {
+  return history
     .filter(
       (f) =>
-        f.id !== fixture.id &&
-        f.date < fixture.date &&
+        f.id !== match.id &&
+        f.date < match.date &&
         (f.homeTeamId === teamId || f.awayTeamId === teamId),
     )
     .sort((a, b) => a.date.localeCompare(b.date));
@@ -210,29 +229,35 @@ function feelsLikeTemperature(venue: Venue, kickoffHour: number): number {
 }
 
 export function buildMatchContext(
-  fixture: Fixture,
-  allFixtures: Fixture[],
+  fixture: MatchHistoryItem,
+  matchHistory: MatchHistoryItem[],
   venuesById: Record<string, Venue>,
 ): MatchContext {
   const venue = venuesById[fixture.venueId];
   const kickoffHour = Number(fixture.timeLocal.split(":")[0]) || 18;
 
   const sideContext = (teamId: string) => {
-    const history = priorFixtures(teamId, fixture, allFixtures);
+    const history = priorMatches(teamId, fixture, matchHistory);
     const prev = history[history.length - 1] ?? null;
     let tripTotal = 0;
-    for (let i = 1; i < history.length; i++) {
-      const from = venuesById[history[i - 1].venueId];
-      const to = venuesById[history[i].venueId];
-      tripTotal += haversineKm(from.latitude, from.longitude, to.latitude, to.longitude);
+    let extraTimeMin = 0;
+    for (let i = 0; i < history.length; i++) {
+      if (i > 0) {
+        const from = venuesById[history[i - 1].venueId];
+        const to = venuesById[history[i].venueId];
+        tripTotal += haversineKm(from.latitude, from.longitude, to.latitude, to.longitude);
+      }
+      // Each match that went past 90 minutes adds 30' of accumulated load.
+      if (history[i].result?.decidedBy) extraTimeMin += 30;
     }
-    if (!prev) return { restDays: DEFAULT_REST_DAYS, travelKm: 0, tripTotal: 0 };
+    if (!prev) return { restDays: DEFAULT_REST_DAYS, travelKm: 0, tripTotal: 0, extraTimeMin };
     const prevVenue = venuesById[prev.venueId];
     const legKm = haversineKm(prevVenue.latitude, prevVenue.longitude, venue.latitude, venue.longitude);
     return {
       restDays: daysBetween(prev.date, fixture.date),
       travelKm: legKm,
       tripTotal: tripTotal + legKm,
+      extraTimeMin,
     };
   };
 
@@ -249,6 +274,8 @@ export function buildMatchContext(
     awayIsHostNation: HOST_TEAM_COUNTRY[fixture.awayTeamId] === venue.country,
     kickoffHour,
     feelsLikeC: feelsLikeTemperature(venue, kickoffHour),
+    homeExtraTimeMin: home.extraTimeMin,
+    awayExtraTimeMin: away.extraTimeMin,
   };
 }
 
@@ -323,12 +350,49 @@ export function computeNeutralXg(
   return { xgHome: clamp(xgHome, 0.15, 4), xgAway: clamp(xgAway, 0.15, 4) };
 }
 
-/** Full match prediction with venue/context adjustments and explanations. */
+/**
+ * Probability that the home side advances a tied knockout game (extra time +
+ * penalties): blends residual strength, penalty-shootout ability and big-game
+ * temperament.
+ */
+export function knockoutTieBreak(
+  pHomeWin: number,
+  pAwayWin: number,
+  home: Team,
+  away: Team,
+): number {
+  const decided = pHomeWin + pAwayWin;
+  const strength = decided > 0 ? pHomeWin / decided : 0.5;
+  const pens = 0.5 + (home.penaltyRating - away.penaltyRating) / 250;
+  const nerve = 0.5 + (home.bigGameExperience - away.bigGameExperience) / 250;
+  return clamp(0.4 * strength + 0.35 * pens + 0.25 * nerve, 0.1, 0.9);
+}
+
+/** P(advance) for a knockout match: win in 90' plus draw resolved by tie-break. */
+export function advanceProbabilities(prediction: Prediction, home: Team, away: Team) {
+  const tieHome = knockoutTieBreak(
+    prediction.homeWinProbability,
+    prediction.awayWinProbability,
+    home,
+    away,
+  );
+  return {
+    home: prediction.homeWinProbability + prediction.drawProbability * tieHome,
+    away: prediction.awayWinProbability + prediction.drawProbability * (1 - tieHome),
+    tieHome,
+  };
+}
+
+/**
+ * Full match prediction with venue/context adjustments and explanations.
+ * Works for group fixtures and knockout matches alike — pass the combined
+ * match history (group + played knockouts) for accurate rest/travel/fatigue.
+ */
 export function predictFixture(
-  fixture: Fixture,
+  fixture: MatchHistoryItem,
   teamsById: Record<string, Team>,
   venuesById: Record<string, Venue>,
-  allFixtures: Fixture[],
+  allFixtures: MatchHistoryItem[],
   weights: ModelWeights,
   overrides?: Record<string, TeamOverrides>,
 ): Prediction {
@@ -527,6 +591,22 @@ export function predictFixture(
       advantage: travelDiff > 0 ? "home" : "away",
       impact: clamp((Math.abs(travelDiff) / 3500) * 35 * weights.travel, 0, 35),
       description: `${lessTravel.name} traveled ~${Math.abs(Math.round(travelDiff))} km less since its previous match.`,
+    });
+  }
+
+  // Accumulated extra-time load (120-minute knockout games), buffered by depth.
+  const etPenalty = (etMin: number, team: Team) =>
+    1 - 0.04 * weights.rest * clamp(etMin / 60, 0, 1.5) * (1 - depthMitigation(team));
+  xgHome *= etPenalty(context.homeExtraTimeMin, home);
+  xgAway *= etPenalty(context.awayExtraTimeMin, away);
+  const etDiff = context.awayExtraTimeMin - context.homeExtraTimeMin;
+  if (Math.abs(etDiff) >= 30) {
+    const fresher = etDiff > 0 ? home : away;
+    factors.push({
+      label: "Extra-time load",
+      advantage: etDiff > 0 ? "home" : "away",
+      impact: clamp((Math.abs(etDiff) / 30) * 12 * weights.rest, 0, 30),
+      description: `${fresher.name} has played ${Math.abs(etDiff)} fewer extra-time minutes this tournament (${context.homeExtraTimeMin}' vs ${context.awayExtraTimeMin}').`,
     });
   }
 

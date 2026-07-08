@@ -80,6 +80,8 @@ export interface Team {
   coachRating: number;
   /** 0-100 knockout/shootout temperament. Used in extra time and penalties. */
   bigGameExperience: number;
+  /** 0-100 penalty-shootout ability (takers + keeper + composure). Decides ties. */
+  penaltyRating: number;
   /** 0-100 tolerance to heat/humidity. */
   climateAdaptation: number;
   /** 0-100 tolerance to high-altitude venues. */
@@ -151,6 +153,35 @@ export interface MatchContext {
   kickoffHour: number;
   /** Apparent temperature at kickoff (°C): temp + humidity + time-of-day, indoor-adjusted. */
   feelsLikeC: number;
+  /** Accumulated extra-time minutes this tournament (fatigue from 120' games). */
+  homeExtraTimeMin: number;
+  awayExtraTimeMin: number;
+}
+
+/* ===== Knockout stage ===== */
+
+export type KnockoutRoundId = "R32" | "R16" | "QF" | "SF" | "F";
+
+export interface KnockoutResultDetail {
+  homeGoals: number;
+  awayGoals: number;
+  /** Undefined = decided in 90 minutes. */
+  decidedBy?: "extra-time" | "penalties";
+  /** e.g. "4-3", oriented home-away. Only when decidedBy = "penalties". */
+  penaltyScore?: string;
+  winnerTeamId: string;
+}
+
+/** A real knockout match: played (with result) or upcoming (without). */
+export interface KnockoutMatch {
+  id: string;
+  round: KnockoutRoundId;
+  date: string;
+  timeLocal: string;
+  homeTeamId: string;
+  awayTeamId: string;
+  venueId: string;
+  result?: KnockoutResultDetail;
 }
 
 export interface Prediction {

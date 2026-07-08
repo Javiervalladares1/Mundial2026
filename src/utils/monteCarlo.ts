@@ -1,5 +1,6 @@
 import type {
   Fixture,
+  KnockoutMatch,
   ModelWeights,
   Prediction,
   RealResult,
@@ -13,6 +14,7 @@ import type {
 import {
   buildScoreMatrix,
   computeNeutralXg,
+  knockoutTieBreak,
   outcomeProbabilities,
 } from "./predictionModel";
 import { computeTournamentStandings } from "./standings";
@@ -30,6 +32,14 @@ export function samplePoisson(lambda: number): number {
   return k - 1;
 }
 
+/** Real knockout state: played rounds fixed, quarterfinals onward sampled. */
+export interface LiveKnockout {
+  /** Played knockout matches (R32, R16) with results. */
+  results: KnockoutMatch[];
+  /** The four quarterfinals in bracket order [qf1..qf4]. */
+  quarterfinals: KnockoutMatch[];
+}
+
 export interface SimulationInput {
   fixtures: Fixture[];
   teams: Team[];
@@ -40,6 +50,8 @@ export interface SimulationInput {
   realResults: Record<string, RealResult>;
   predictions: Record<string, Prediction>;
   configKey: string;
+  /** When present, the simulation follows the real bracket instead of a provisional one. */
+  liveKnockout?: LiveKnockout;
 }
 
 interface Counters {
@@ -52,9 +64,6 @@ interface Counters {
   final: number;
   champion: number;
 }
-
-/** Weight of big-game temperament (vs raw strength) in tie resolution. */
-const BIG_GAME_TIE_WEIGHT = 0.35;
 
 /** Knockout match decider with cached neutral xG and tie-break win odds. */
 function makeKnockoutDecider(input: SimulationInput) {
@@ -70,16 +79,15 @@ function makeKnockoutDecider(input: SimulationInput) {
         input.overrides,
       );
       const probs = outcomeProbabilities(buildScoreMatrix(xgHome, xgAway));
-      const decided = probs.home + probs.away;
-      const strengthWinA = decided > 0 ? probs.home / decided : 0.5;
-      // Extra time / penalties blend raw strength with big-game temperament.
-      const expA = input.teamsById[teamA].bigGameExperience;
-      const expB = input.teamsById[teamB].bigGameExperience;
-      const expWinA = expA + expB > 0 ? expA / (expA + expB) : 0.5;
       entry = {
         xgA: xgHome,
         xgB: xgAway,
-        tieWinA: (1 - BIG_GAME_TIE_WEIGHT) * strengthWinA + BIG_GAME_TIE_WEIGHT * expWinA,
+        tieWinA: knockoutTieBreak(
+          probs.home,
+          probs.away,
+          input.teamsById[teamA],
+          input.teamsById[teamB],
+        ),
       };
       cache.set(key, entry);
     }
@@ -103,6 +111,9 @@ export function runTournamentSimulationSync(
   simulations: number,
   onProgress?: (done: number, total: number) => void,
 ): SimulationResult {
+  if (input.liveKnockout) {
+    return simulateLiveBracket(input, input.liveKnockout, simulations, onProgress);
+  }
   const { fixtures, teams, teamsById, realResults, predictions } = input;
 
   const matchPlan = fixtures.map((f) => {
@@ -176,6 +187,115 @@ export function runTournamentSimulationSync(
       reachFinal: pct(c.final),
       champion: pct(c.champion),
       eliminatedGroupStage: 100 - qualify,
+    };
+  }
+
+  return {
+    simulations,
+    generatedAt: new Date().toISOString(),
+    configKey: input.configKey,
+    teams: teamResults,
+  };
+}
+
+/**
+ * Live-bracket mode: the group stage and the played knockout rounds are fixed
+ * facts, so only the remaining real bracket is sampled — quarterfinals with
+ * their venue-adjusted predictions, then semifinals and the final at neutral
+ * strength. Champion odds therefore exist only for teams still alive.
+ */
+function simulateLiveBracket(
+  input: SimulationInput,
+  live: LiveKnockout,
+  simulations: number,
+  onProgress?: (done: number, total: number) => void,
+): SimulationResult {
+  const { fixtures, teams, teamsById, realResults, predictions } = input;
+
+  // Deterministic part: final group standings from the real results.
+  const scores: ScoreMap = {};
+  for (const f of fixtures) {
+    const real = realResults[f.id];
+    if (real) scores[f.id] = { home: real.realHomeGoals, away: real.realAwayGoals };
+  }
+  const standings = computeTournamentStandings(teams, fixtures, scores, teamsById);
+
+  // Deterministic knockout depth: 0 = played R32, 1 = played R16, 2 = played QF.
+  const depth = new Map<string, number>();
+  for (const group of Object.values(standings.byGroup)) {
+    depth.set(group[0].teamId, 0);
+    depth.set(group[1].teamId, 0);
+  }
+  for (const teamId of standings.qualification.bestThirdIds) depth.set(teamId, 0);
+  for (const m of live.results) {
+    if (!m.result) continue;
+    depth.set(m.result.winnerTeamId, m.round === "R32" ? 1 : 2);
+  }
+  const alive = new Set(live.quarterfinals.flatMap((m) => [m.homeTeamId, m.awayTeamId]));
+
+  // Per-QF sampler using the venue-adjusted prediction (falls back to neutral).
+  const qfSamplers = live.quarterfinals.map((m) => {
+    const p = predictions[m.id];
+    const home = teamsById[m.homeTeamId];
+    const away = teamsById[m.awayTeamId];
+    const xgHome = p?.expectedGoalsHome ?? computeNeutralXg(home, away, input.weights, input.overrides).xgHome;
+    const xgAway = p?.expectedGoalsAway ?? computeNeutralXg(home, away, input.weights, input.overrides).xgAway;
+    const tieHome = knockoutTieBreak(
+      p?.homeWinProbability ?? 0.5,
+      p?.awayWinProbability ?? 0.5,
+      home,
+      away,
+    );
+    return () => {
+      const h = samplePoisson(xgHome);
+      const a = samplePoisson(xgAway);
+      if (h > a) return m.homeTeamId;
+      if (a > h) return m.awayTeamId;
+      return Math.random() < tieHome ? m.homeTeamId : m.awayTeamId;
+    };
+  });
+
+  const decideNeutral = makeKnockoutDecider(input);
+  const sfWins = new Map<string, number>();
+  const finalAppearances = new Map<string, number>();
+  const titles = new Map<string, number>();
+  const reportEvery = Math.max(1, Math.floor(simulations / 100));
+
+  for (let done = 0; done < simulations; done++) {
+    // Sample the four quarterfinals with real venues/context.
+    const qfWinners = qfSamplers.map((sample) => sample());
+    for (const w of qfWinners) sfWins.set(w, (sfWins.get(w) ?? 0) + 1);
+    // Real semifinal structure: W(QF1) vs W(QF2), W(QF3) vs W(QF4).
+    const finalist1 = decideNeutral(qfWinners[0], qfWinners[1]);
+    const finalist2 = decideNeutral(qfWinners[2], qfWinners[3]);
+    finalAppearances.set(finalist1, (finalAppearances.get(finalist1) ?? 0) + 1);
+    finalAppearances.set(finalist2, (finalAppearances.get(finalist2) ?? 0) + 1);
+    const champion = decideNeutral(finalist1, finalist2);
+    titles.set(champion, (titles.get(champion) ?? 0) + 1);
+    if (onProgress && (done + 1) % reportEvery === 0) onProgress(done + 1, simulations);
+  }
+  onProgress?.(simulations, simulations);
+
+  const pct = (n: number | undefined) => ((n ?? 0) / simulations) * 100;
+  const teamResults: Record<string, TeamTournamentProbabilities> = {};
+  for (const team of teams) {
+    const id = team.id;
+    const d = depth.get(id);
+    const qualified = d !== undefined;
+    const group = standings.byGroup[team.group];
+    const isAlive = alive.has(id);
+    teamResults[id] = {
+      teamId: id,
+      groupFirst: group[0].teamId === id ? 100 : 0,
+      groupSecond: group[1].teamId === id ? 100 : 0,
+      bestThird: standings.qualification.bestThirdIds.includes(id) ? 100 : 0,
+      qualifyR32: qualified ? 100 : 0,
+      reachR16: qualified && d! >= 1 ? 100 : 0,
+      reachQF: qualified && d! >= 2 ? 100 : 0,
+      reachSF: isAlive ? pct(sfWins.get(id)) : 0,
+      reachFinal: isAlive ? pct(finalAppearances.get(id)) : 0,
+      champion: isAlive ? pct(titles.get(id)) : 0,
+      eliminatedGroupStage: qualified ? 0 : 100,
     };
   }
 

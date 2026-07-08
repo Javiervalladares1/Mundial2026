@@ -23,7 +23,8 @@ Open http://localhost:5173
 | `/` | Dashboard: tournament favorite, best qualifier, most balanced match, highest-xG match, prediction score, title contenders. |
 | `/groups` | All 12 group tables (projected vs real standings), qualification probabilities, best third-placed ranking. |
 | `/calendar` | Full group-stage schedule with filters (group, date, team, venue), predicted scores, 1X2 probabilities, explanations, real-result entry. |
-| `/match/:id` | Match detail: xG, score probability matrix, influential factors, venue/altitude/weather data, simulate 1× or 10,000×. |
+| `/knockout` | Real knockout bracket: completed R32/R16 results, quarterfinal predictions with advance probabilities (extra time + penalty tie-breaks), remaining-bracket title odds. |
+| `/match/:id` | Match detail: xG, score probability matrix, influential factors, venue/altitude/weather data, simulate 1× or 10,000×. Works for group and knockout matches. |
 | `/results` | Enter real scores, recalculated standings, prediction accuracy metrics (3 pts exact score, 1 pt correct outcome). |
 | `/settings` | Sliders for every model weight, Monte Carlo recalculation, default restore, editable injury impacts per team. |
 

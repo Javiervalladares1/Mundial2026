@@ -536,6 +536,36 @@ tbody tr:last-child td { border-bottom: none; }
 .wc-h2h-stage { color: var(--muted); }
 .wc-h2h-score { font-weight: 650; font-variant-numeric: tabular-nums; }
 
+/* ===== Knockout bracket ===== */
+.ko-results { list-style: none; margin: 0; padding: 0; }
+.ko-result-row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.86rem;
+}
+.ko-result-row:last-child { border-bottom: none; }
+.ko-side { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ko-side.right { text-align: right; }
+.ko-side.winner { color: var(--text); font-weight: 650; }
+.ko-score {
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.1rem 0.5rem;
+}
+.ko-note { grid-column: 1 / -1; font-size: 0.7rem; color: var(--muted); }
+.ko-advance { font-size: 0.82rem; color: var(--muted); }
+.ko-advance strong { color: var(--accent); font-weight: 650; }
+.ko-plan { list-style: none; margin: 0 0 0.6rem; padding: 0; }
+.ko-plan li { padding: 0.35rem 0; border-bottom: 1px solid var(--border); font-size: 0.88rem; }
+.ko-plan li:last-child { border-bottom: none; }
+
 /* ===== Team profile comparison ===== */
 .profile-compare { display: flex; flex-direction: column; gap: 0.35rem; }
 .profile-head, .profile-row {

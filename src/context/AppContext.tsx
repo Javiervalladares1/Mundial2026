@@ -23,6 +23,12 @@ import { predictFixture } from "../utils/predictionModel";
 import { runTournamentSimulation, type SimulationHandle } from "../utils/simulationClient";
 import { OFFICIAL_RESULTS, OFFICIAL_RESULTS_VERSION } from "../data/groupStageResults";
 import {
+  ALL_KNOCKOUT_MATCHES,
+  KNOCKOUT_DATA_VERSION,
+  KNOCKOUT_RESULTS,
+  QUARTERFINALS,
+} from "../data/knockoutStage";
+import {
   loadOfficialSeedVersion,
   loadOverrides,
   loadRealResults,
@@ -105,8 +111,11 @@ function configKeyOf(
     .map((r) => `${r.fixtureId}:${r.realHomeGoals}-${r.realAwayGoals}`)
     .sort()
     .join(",");
-  return JSON.stringify({ weights, results, overrides });
+  return JSON.stringify({ weights, results, overrides, knockout: KNOCKOUT_DATA_VERSION });
 }
+
+/** Group fixtures plus played knockout games: rest/travel/extra-time context. */
+const MATCH_HISTORY = [...FIXTURES, ...KNOCKOUT_RESULTS];
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [weights, setWeightsState] = useState<ModelWeights>(loadWeights);
@@ -122,9 +131,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const predictions = useMemo(() => {
     const map: Record<string, Prediction> = {};
-    for (const fixture of FIXTURES) {
-      map[fixture.id] = predictFixture(
-        fixture, TEAMS_BY_ID, VENUES_BY_ID, FIXTURES, weights, overrides,
+    // Group fixtures and every knockout match (played + upcoming) get a
+    // prediction with real venue, rest, travel and extra-time context.
+    for (const match of [...FIXTURES, ...ALL_KNOCKOUT_MATCHES]) {
+      map[match.id] = predictFixture(
+        match, TEAMS_BY_ID, VENUES_BY_ID, MATCH_HISTORY, weights, overrides,
       );
     }
     return map;
@@ -153,6 +164,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         realResults,
         predictions,
         configKey,
+        liveKnockout: { results: KNOCKOUT_RESULTS, quarterfinals: QUARTERFINALS },
       },
       simulationCount,
       (done, total) => setSimulationProgress(Math.round((done / total) * 100)),

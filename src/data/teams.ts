@@ -1,6 +1,7 @@
 import type { GroupId, Team } from "../types";
 import { CONFEDERATION, WORLD_CUP_HISTORY } from "./worldCupHistory";
 import { RATING_ADJUSTMENTS } from "./groupStageResults";
+import { KNOCKOUT_RATING_ADJUSTMENTS, PENALTY_RATINGS } from "./knockoutStage";
 import { SQUAD_NEWS } from "./injuries";
 
 /**
@@ -126,8 +127,9 @@ const ADVANCED: Record<string, [number, number, number, number, number]> = {
 
 export const TEAMS: Team[] = ROWS.map((r) => {
   const adv = ADVANCED[r[0]] ?? [60, 60, 55, 60, 50];
-  // Post-matchday-1 recalibration (see matchday1.ts); falls back to base data.
-  const md1 = RATING_ADJUSTMENTS[r[0]] ?? {};
+  // Recalibration layers: group-stage form, then knockout-stage form on top.
+  const groupAdj = RATING_ADJUSTMENTS[r[0]] ?? {};
+  const md1 = { ...groupAdj, ...KNOCKOUT_RATING_ADJUSTMENTS[r[0]] };
   return {
     id: r[0],
     name: r[1],
@@ -150,6 +152,7 @@ export const TEAMS: Team[] = ROWS.map((r) => {
     squadDepth: adv[2],
     coachRating: adv[3],
     bigGameExperience: adv[4],
+    penaltyRating: PENALTY_RATINGS[r[0]] ?? 60,
     climateAdaptation: r[14],
     altitudeAdaptation: r[15],
     keyPlayers: r[16],

@@ -5,6 +5,7 @@ const LINKS = [
   { to: "/", label: "Dashboard" },
   { to: "/groups", label: "Groups" },
   { to: "/calendar", label: "Calendar" },
+  { to: "/knockout", label: "Bracket" },
   { to: "/results", label: "Results" },
   { to: "/settings", label: "Settings" },
 ];
